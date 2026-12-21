@@ -1,7 +1,3 @@
-# === Không đẩy phần thuộc nhiệm vụ thành viên khác (n8n & Grafana) ===
-n8n/
-grafana/
-
 # === Không đẩy môi trường test local & script chuyển chế độ ===
 local_test/
 start_local_test_mode.ps1
