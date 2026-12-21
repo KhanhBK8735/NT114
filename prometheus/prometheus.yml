@@ -1,0 +1,118 @@
+﻿global:
+  scrape_interval: 5s        # Thu thập metric mỗi 5 giây
+  evaluation_interval: 5s    # Đánh giá cảnh báo mỗi 5 giây
+
+rule_files:
+  - "/etc/prometheus/alert.rules.yml"
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets:
+            - "alertmanager:9093"
+
+scrape_configs:
+  # ==================== NỘI BỘ (INTERNAL) ====================
+  # 1. Tự giám sát chính Prometheus
+  - job_name: "prometheus"
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  # 2. Giám sát hệ điều hành, CPU, RAM, Disk & Card mạng nội bộ qua Node Exporter
+  - job_name: "node-exporter"
+    static_configs:
+      - targets: ["node-exporter:9100"]
+
+  # 3. Giám sát chính Blackbox Exporter
+  - job_name: "blackbox-exporter"
+    static_configs:
+      - targets: ["blackbox-exporter:9115"]
+
+  # 4. Giám sát dịch vụ Web nội bộ (target-app) bằng HTTP probe
+  - job_name: "blackbox-http-web"
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+    static_configs:
+      - targets:
+          - "http://target-app:80"     # Web Server nội bộ của nhóm
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: "blackbox-exporter:9115"
+
+  # 5. Giám sát các cổng dịch vụ TCP nội bộ quan trọng
+  - job_name: "blackbox-tcp-internal"
+    metrics_path: /probe
+    params:
+      module: [tcp_connect]
+    static_configs:
+      - targets:
+          - "grafana:3000"             # Cổng Grafana Dashboard
+          - "alertmanager:9093"        # Cổng Alertmanager
+          - "prometheus:9090"          # Cổng Prometheus TSDB
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: "blackbox-exporter:9115"
+
+  # ==================== BÊN NGOÀI & ĐƯỜNG TRUYỀN (EXTERNAL / NETWORK) ====================
+  # 6. Giám sát ICMP Ping độ trễ & rớt gói (Internet + Gateway + Máy 2)
+  - job_name: "blackbox-icmp"
+    metrics_path: /probe
+    params:
+      module: [icmp_probe]
+    static_configs:
+      - targets:
+          - "8.8.8.8"                  # DNS Google (Internet ngoài)
+          - "1.1.1.1"                  # Cloudflare DNS (Internet ngoài)
+          - "192.168.170.192"          # Máy 2 của Minh Dũng (n8n Host)
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: "blackbox-exporter:9115"
+
+  # 7. Giám sát dịch vụ phân giải tên miền DNS bên ngoài
+  - job_name: "blackbox-dns"
+    metrics_path: /probe
+    params:
+      module: [dns_udp]
+    static_configs:
+      - targets:
+          - "8.8.8.8:53"               # Google Public DNS
+          - "1.1.1.1:53"               # Cloudflare Public DNS
+          - "192.0.2.53:53"            # GIẢ LẬP DNS SERVER LỖI
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: "blackbox-exporter:9115"
+
+  # 8. Giám sát Website / Dịch vụ HTTPS thực tế bên ngoài (HTTP + SSL Cert)
+  - job_name: "blackbox-http-external"
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+    static_configs:
+      - targets:
+          - "https://www.google.com"   # Kiểm tra kết nối web quốc tế
+          - "https://www.uit.edu.vn"   # Giám sát cổng thông tin ĐH CNTT (UIT)
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: "blackbox-exporter:9115"
+

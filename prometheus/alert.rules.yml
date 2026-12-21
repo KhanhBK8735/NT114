@@ -1,0 +1,289 @@
+groups:
+  # ==================== NHÓM 1: SỰ CỐ TỪ BÊN NGOÀI & MẠNG (EXTERNAL / NETWORK) ====================
+  - name: external_and_network_alerts
+    rules:
+      # 1. Mất kết nối thiết bị mạng / Internet (ICMP Ping thất bại)
+      - alert: NetworkTargetDown
+        expr: probe_success{job="blackbox-icmp"} == 0
+        for: 30s
+        labels:
+          severity: critical
+          category: network
+          scope: external
+        annotations:
+          summary: "Mất kết nối mạng tới {{ $labels.instance }}!"
+          description: "Ping ICMP tới {{ $labels.instance }} thất bại liên tục hơn 30 giây. Kiểm tra đường truyền hoặc thiết bị đích."
+
+      # 2. Độ trễ mạng cao bất thường (Suy hao chất lượng đường truyền / Lag)
+      - alert: HighNetworkLatency
+        expr: probe_duration_seconds{job="blackbox-icmp"} > 0.3 and probe_success{job="blackbox-icmp"} == 1
+        for: 1m
+        labels:
+          severity: warning
+          category: network
+          scope: external
+        annotations:
+          summary: "Độ trễ mạng cao tới {{ $labels.instance }}"
+          description: "Thời gian RTT ping tới {{ $labels.instance }} vượt 300ms liên tục trong 1 phút (hiện tại: {{ $value | humanizeDuration }})."
+
+      # 2b. Rớt gói tin từng phần (Partial Packet Loss > 20% trong 2 phút)
+      - alert: HighPacketLoss
+        expr: avg_over_time(probe_success{job="blackbox-icmp"}[2m]) < 0.8 and avg_over_time(probe_success{job="blackbox-icmp"}[2m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+          category: network
+          scope: external
+        annotations:
+          summary: "Phát hiện rớt gói (Packet Loss) tới {{ $labels.instance }}"
+          description: "Tỉ lệ ping thành công tới {{ $labels.instance }} trong 2 phút chỉ đạt {{ $value | humanizePercentage }} (< 80%, tương đương mất > 20% gói tin)."
+
+      # 2c. Biến thiên độ trễ mạng cao (Jitter > 100ms)
+      - alert: HighNetworkJitter
+        expr: stddev_over_time(probe_duration_seconds{job="blackbox-icmp"}[2m]) > 0.1 and probe_success{job="blackbox-icmp"} == 1
+        for: 1m
+        labels:
+          severity: warning
+          category: network
+          scope: external
+        annotations:
+          summary: "Độ trễ mạng dao động bất thường (Jitter) tới {{ $labels.instance }}"
+          description: "Độ lệch chuẩn RTT ping tới {{ $labels.instance }} trong 2 phút vượt 100ms (hiện tại: {{ $value | humanizeDuration }}). Mạng không ổn định."
+
+      # 3. Lỗi phân giải tên miền DNS bên ngoài
+      - alert: DnsResolutionFailure
+        expr: probe_success{job="blackbox-dns"} == 0
+        for: 30s
+        labels:
+          severity: critical
+          category: network
+          scope: external
+        annotations:
+          summary: "Lỗi phân giải DNS qua {{ $labels.instance }}!"
+          description: "Máy chủ DNS {{ $labels.instance }} không phản hồi truy vấn tên miền trong 30 giây. Có thể mất kết nối Internet hoặc chặn UDP/53."
+
+      # 4. Website / API bên ngoài mất kết nối hoàn toàn (Timeout / Connection Refused / DNS lỗi -> status_code == 0)
+      - alert: ExternalWebsiteUnreachable
+        expr: probe_success{job="blackbox-http-external"} == 0 and probe_http_status_code{job="blackbox-http-external"} == 0
+        for: 30s
+        labels:
+          severity: critical
+          category: external_web
+          scope: external
+        annotations:
+          summary: "Không thể kết nối tới dịch vụ ngoài {{ $labels.instance }}!"
+          description: "Kết nối TCP/DNS/TLS tới {{ $labels.instance }} thất bại hơn 30 giây (HTTP status = 0, không nhận được phản hồi)."
+
+      # 5. Website / API bên ngoài trả mã lỗi Server 5xx (500, 502, 503, 504)
+      - alert: ExternalHttp5xxError
+        expr: probe_http_status_code{job="blackbox-http-external"} >= 500
+        for: 20s
+        labels:
+          severity: critical
+          category: external_web
+          scope: external
+        annotations:
+          summary: "Dịch vụ ngoài {{ $labels.instance }} báo lỗi Server HTTP {{ $value }}!"
+          description: "Endpoint bên ngoài {{ $labels.instance }} trả về mã lỗi HTTP {{ $value }} (5xx: lỗi server/gateway đối tác)."
+
+      # 6. Website / API bên ngoài trả mã lỗi Client 4xx (401, 403, 404, 429)
+      - alert: ExternalHttp4xxError
+        expr: probe_http_status_code{job="blackbox-http-external"} >= 400 and probe_http_status_code{job="blackbox-http-external"} < 500
+        for: 30s
+        labels:
+          severity: warning
+          category: external_web
+          scope: external
+        annotations:
+          summary: "Dịch vụ ngoài {{ $labels.instance }} trả mã HTTP {{ $value }}!"
+          description: "Endpoint {{ $labels.instance }} phản hồi mã lỗi HTTP {{ $value }} (403 bị chặn, 404 không tìm thấy, hoặc 429 giới hạn truy cập)."
+
+      # 7. Website bên ngoài phản hồi chậm bất thường
+      - alert: ExternalWebSlowResponse
+        expr: probe_duration_seconds{job="blackbox-http-external"} > 6 and probe_success{job="blackbox-http-external"} == 1
+        for: 1m
+        labels:
+          severity: warning
+          category: external_web
+          scope: external
+        annotations:
+          summary: "Truy cập dịch vụ ngoài {{ $labels.instance }} bị chậm"
+          description: "Thời gian tải {{ $labels.instance }} vượt quá 6 giây (hiện tại: {{ $value | humanizeDuration }})."
+
+      # 8. Chứng chỉ SSL/TLS của website HTTPS sắp hết hạn (< 14 ngày)
+      - alert: SslCertificateExpiringSoon
+        expr: probe_ssl_earliest_cert_expiry{job="blackbox-http-external"} > 0 and ((probe_ssl_earliest_cert_expiry{job="blackbox-http-external"} - time()) / 86400) < 14
+        for: 5m
+        labels:
+          severity: warning
+          category: security
+          scope: external
+        annotations:
+          summary: "Chứng chỉ SSL của {{ $labels.instance }} sắp hết hạn!"
+          description: "Chứng chỉ HTTPS của {{ $labels.instance }} chỉ còn dưới 14 ngày hiệu lực. Cần gia hạn sớm để tránh lỗi trình duyệt."
+
+  # ==================== NHÓM 2: SỰ CỐ DỊCH VỤ NỘI BỘ (INTERNAL SERVICES) ====================
+  - name: internal_service_alerts
+    rules:
+      # 9. Container Web nội bộ sập hẳn / Timeout / Refused (status_code == 0) -> TỰ PHỤC HỒI
+      - alert: TargetAppDown
+        expr: probe_success{job="blackbox-http-web"} == 0 and probe_http_status_code{job="blackbox-http-web"} == 0
+        for: 10s
+        labels:
+          severity: critical
+          category: web
+          scope: internal
+          action: self_healing
+          target_container: target-app
+        annotations:
+          summary: "Container target-app mất kết nối hoàn toàn (HTTP Code = 0)."
+          description: "Không thể kết nối TCP/HTTP tới http://target-app:80 hơn 10 giây (container có thể đã dừng hoặc treo). Kích hoạt tự phục hồi."
+
+      # 10. Dịch vụ Web nội bộ trả mã lỗi Server 5xx (500, 502, 503, 504) -> TỰ PHỤC HỒI
+      - alert: HttpServerError5xx
+        expr: probe_http_status_code{job="blackbox-http-web"} >= 500
+        for: 10s
+        labels:
+          severity: critical
+          category: web
+          scope: internal
+          action: self_healing
+          target_container: target-app
+        annotations:
+          summary: "Web nội bộ gặp lỗi Server HTTP {{ $value }} trên {{ $labels.instance }}!"
+          description: "Dịch vụ http://target-app:80 trả về mã lỗi HTTP {{ $value }} (500/502/503/504). Hệ thống tự động khởi động lại container."
+
+      # 11. Dịch vụ Web nội bộ trả mã lỗi Client 4xx (401, 403, 404, 429) -> CẢNH BÁO (KHÔNG RESTART)
+      - alert: HttpClientError4xx
+        expr: probe_http_status_code{job="blackbox-http-web"} >= 400 and probe_http_status_code{job="blackbox-http-web"} < 500
+        for: 15s
+        labels:
+          severity: warning
+          category: web
+          scope: internal
+        annotations:
+          summary: "Web nội bộ trả mã lỗi HTTP {{ $value }} trên {{ $labels.instance }}"
+          description: "Dịch vụ http://target-app:80 trả về HTTP {{ $value }} (403 cấm truy cập / 404 thiếu trang / 429 quá tải). Cần kiểm tra cấu hình hoặc đường dẫn."
+
+      # 12. Dịch vụ Web nội bộ phản hồi chậm
+      - alert: SlowWebResponse
+        expr: probe_duration_seconds{job="blackbox-http-web"} > 1.5 and probe_success{job="blackbox-http-web"} == 1
+        for: 15s
+        labels:
+          severity: warning
+          category: web
+          scope: internal
+        annotations:
+          summary: "Web nội bộ {{ $labels.instance }} phản hồi chậm"
+          description: "Thời gian phản hồi HTTP của {{ $labels.instance }} vượt 1.5 giây (hiện tại: {{ $value | humanizeDuration }})."
+
+      # 13. Cổng dịch vụ TCP nội bộ bị đóng / treo (Grafana, Alertmanager, Prometheus)
+      - alert: InternalTcpPortDown
+        expr: probe_success{job="blackbox-tcp-internal"} == 0
+        for: 20s
+        labels:
+          severity: critical
+          category: service
+          scope: internal
+        annotations:
+          summary: "Cổng dịch vụ nội bộ {{ $labels.instance }} bị ngắt!"
+          description: "Không thể kết nối TCP tới {{ $labels.instance }} trong hơn 20 giây. Kiểm tra trạng thái container/dịch vụ."
+
+      # 14. Agent thu thập dữ liệu (Node Exporter / Blackbox Exporter) ngừng hoạt động
+      - alert: NodeExporterDown
+        expr: up{job=~"node-exporter|blackbox-exporter"} == 0
+        for: 30s
+        labels:
+          severity: critical
+          category: system
+          scope: internal
+        annotations:
+          summary: "Agent giám sát {{ $labels.job }} ({{ $labels.instance }}) ngừng hoạt động!"
+          description: "Prometheus không thể thu thập metric từ {{ $labels.instance }} trong hơn 30 giây."
+
+  # ==================== NHÓM 3: TÀI NGUYÊN & CARD MẠNG NỘI BỘ (HOST INFRASTRUCTURE) ====================
+  - name: internal_host_resource_alerts
+    rules:
+      # 15. Quá tải CPU trên máy chủ (> 85%)
+      - alert: HostHighCpuUsage
+        expr: (100 - (avg by(instance) (rate(node_cpu_seconds_total{mode="idle"}[1m])) * 100)) > 85
+        for: 1m
+        labels:
+          severity: warning
+          category: system
+          scope: internal
+        annotations:
+          summary: "CPU máy chủ {{ $labels.instance }} quá tải (> 85%)"
+          description: "Mức sử dụng CPU trung bình trong 1 phút đạt {{ $value | printf \"%.1f\" }}%. Cần kiểm tra tiến trình gây nghẽn."
+
+      # 16. Bộ nhớ RAM sắp cạn (> 85%)
+      - alert: HostHighMemoryUsage
+        expr: ((1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100) > 85
+        for: 1m
+        labels:
+          severity: warning
+          category: system
+          scope: internal
+        annotations:
+          summary: "RAM máy chủ {{ $labels.instance }} sử dụng cao (> 85%)"
+          description: "Dung lượng RAM khả dụng xuống thấp, đã dùng {{ $value | printf \"%.1f\" }}%. Nguy cơ tràn bộ nhớ (OOM)."
+
+      # 17. Dung lượng ổ đĩa còn dưới 15%
+      - alert: HostLowDiskSpace
+        expr: ((node_filesystem_avail_bytes{mountpoint="/",fstype!~"tmpfs|overlay"} / node_filesystem_size_bytes{mountpoint="/",fstype!~"tmpfs|overlay"}) * 100) < 15
+        for: 2m
+        labels:
+          severity: critical
+          category: system
+          scope: internal
+        annotations:
+          summary: "Ổ đĩa trên {{ $labels.instance }} sắp đầy (còn < 15%)!"
+          description: "Phân vùng gốc chỉ còn {{ $value | printf \"%.1f\" }}% dung lượng trống. Có thể làm gián đoạn ghi log và cơ sở dữ liệu."
+
+      # 18. Card mạng nội bộ phát sinh gói tin lỗi (Packet Error)
+      - alert: NetworkInterfaceErrors
+        expr: rate(node_network_receive_errs_total{device!~"lo|veth.*"}[1m]) > 0 or rate(node_network_transmit_errs_total{device!~"lo|veth.*"}[1m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+          category: network
+          scope: internal
+        annotations:
+          summary: "Card mạng {{ $labels.device }} phát sinh gói tin lỗi"
+          description: "Phát hiện lỗi truyền/nhận gói tin trên giao diện mạng {{ $labels.device }}."
+
+      # 19. Lưu lượng mạng tăng đột biến bất thường chiều Nhận hoặc Gửi (> 50 MB/s)
+      - alert: HighNetworkTrafficSpike
+        expr: rate(node_network_receive_bytes_total{device!~"lo|veth.*|docker.*"}[1m]) > 52428800 or rate(node_network_transmit_bytes_total{device!~"lo|veth.*|docker.*"}[1m]) > 52428800
+        for: 30s
+        labels:
+          severity: warning
+          category: network
+          scope: internal
+        annotations:
+          summary: "Lưu lượng mạng (RX/TX) đột biến trên {{ $labels.device }}"
+          description: "Lưu lượng nhận hoặc gửi trên card {{ $labels.device }} vượt ngưỡng 50 MB/s trong hơn 30 giây."
+
+      # 20. Rớt gói tin tại hàng đợi card mạng (Packet Drops)
+      - alert: NetworkInterfaceDrops
+        expr: rate(node_network_receive_drop_total{device!~"lo|veth.*|docker.*"}[2m]) > 0 or rate(node_network_transmit_drop_total{device!~"lo|veth.*|docker.*"}[2m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+          category: network
+          scope: internal
+        annotations:
+          summary: "Card mạng {{ $labels.device }} đang bị rớt gói (Packet Drop)"
+          description: "Phát hiện gói tin bị drop tại bộ đệm nhận/gửi của giao diện {{ $labels.device }} do nghẽn hàng đợi."
+
+      # 21. Truyền lại gói tin TCP cao (TCP Retransmissions - nghẽn tầng giao vận)
+      - alert: HighTcpRetransmissions
+        expr: rate(node_netstat_Tcp_RetransSegs[2m]) > 10
+        for: 1m
+        labels:
+          severity: warning
+          category: network
+          scope: internal
+        annotations:
+          summary: "Tỉ lệ truyền lại gói TCP cao trên {{ $labels.instance }}"
+          description: "Hệ thống phải truyền lại hơn 10 segment TCP/giây (hiện tại: {{ $value | printf \"%.1f\" }}/s). Dấu hiệu nghẽn đường truyền hoặc mất gói."

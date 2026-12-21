@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>UIT - Cổng Dịch Vụ Mạng Sinh Viên</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #1e3c72 0%, #2a5298 100%);
+            color: #fff;
+            margin: 0;
+            padding: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+        }
+        .container {
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+            border-radius: 16px;
+            padding: 40px;
+            max-width: 650px;
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
+            border: 1px solid rgba(255, 255, 255, 0.18);
+            text-align: center;
+        }
+        h1 {
+            color: #4fc3f7;
+            margin-bottom: 8px;
+            font-size: 24px;
+        }
+        h2 {
+            font-size: 16px;
+            color: #cfd8dc;
+            font-weight: 400;
+            margin-top: 0;
+        }
+        .status-badge {
+            display: inline-block;
+            background: #00e676;
+            color: #004d40;
+            padding: 8px 20px;
+            border-radius: 20px;
+            font-weight: bold;
+            font-size: 14px;
+            margin: 20px 0;
+        }
+        .info-box {
+            background: rgba(0, 0, 0, 0.25);
+            padding: 15px;
+            border-radius: 8px;
+            text-align: left;
+            margin-top: 20px;
+            font-size: 14px;
+            line-height: 1.6;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>TRƯỜNG ĐH CÔNG NGHỆ THÔNG TIN - ĐHQG-HCM</h1>
+        <h2>Khoa Mạng Máy Tính & Truyền Thông | Đồ án chuyên ngành NT114</h2>
+        
+        <div class="status-badge">● DỊCH VỤ WEB ĐANG HOẠT ĐỘNG BÌNH THƯỜNG (HTTP 200 OK)</div>
+        
+        <div class="info-box">
+            <b>Mục tiêu giám sát:</b> Web Service nội bộ (Nginx)<br>
+            <b>Công nghệ:</b> Prometheus, Blackbox Exporter, Alertmanager, n8n Automation, Grafana<br>
+            <b>Thực hiện:</b> Bùi Nhật Khánh (23520714) & Nguyễn Minh Dũng (23520334)<br>
+            <b>Tính năng:</b> Tự động phát hiện lỗi HTTP / Service Down & Kích hoạt Docker Self-Healing.
+        </div>
+    </div>
+</body>
+</html>

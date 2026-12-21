@@ -1,0 +1,16 @@
+global:
+  resolve_timeout: 1m
+
+route:
+  group_by: ["alertname", "instance"]
+  group_wait: 10s         # Đợi 10 giây gom nhóm các alert
+  group_interval: 30s    # Khoảng cách giữa các đợt bắn alert
+  repeat_interval: 12h   # Chống spam: không lặp lại cảnh báo cũ trong 12 tiếng
+  receiver: "n8n-webhook"
+
+receivers:
+  - name: "n8n-webhook"
+    webhook_configs:
+      - url: "http://192.168.170.192:5678/webhook/alert-receiver"
+        send_resolved: true
+        max_alerts: 5

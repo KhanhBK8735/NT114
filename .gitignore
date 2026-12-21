@@ -1,0 +1,33 @@
+# === Không đẩy phần thuộc nhiệm vụ thành viên khác (n8n & Grafana) ===
+n8n/
+grafana/
+
+# === Không đẩy môi trường test local & script chuyển chế độ ===
+local_test/
+start_local_test_mode.ps1
+start_team_mode.ps1
+
+# === Không đẩy các script nháp/cũ không còn dùng ===
+simulation/crash_web_service.ps1
+simulation/recover_web_service.ps1
+simulation/restore_normal.ps1
+simulation/send_mock_webhook.ps1
+simulation/sample_alertmanager_payload.json
+
+# === Video demo dung lượng lớn (GitHub giới hạn 100 MB/file) ===
+*.mp4
+*.mkv
+*.mov
+*.avi
+*.webm
+
+# === Biến môi trường, secrets & file rác hệ điều hành ===
+.env
+.env.*
+*.pem
+*.key
+Thumbs.db
+Desktop.ini
+.DS_Store
+*.log
+.vscode/
