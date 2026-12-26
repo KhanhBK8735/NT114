@@ -1,0 +1,744 @@
+{
+  "name": "UIT AIOps - Multi-Layer Network & Service Incident Automation",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "alert-receiver",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -912,
+        288
+      ],
+      "id": "e1984fa7-de93-43b9-a69a-e780eddcfe3c",
+      "name": "Webhook",
+      "webhookId": "d321ef30-ba6b-4fbc-946a-52766a8bc980"
+    },
+    {
+      "parameters": {
+        "jsCode": "const RUNBOOKS = {\n  TargetAppDown: 'Mất kết nối TCP/HTTP (Code=0): Tự động gọi Docker API khởi động lại container; kiểm tra log nếu tái diễn.',\n  HttpServerError5xx: 'Lỗi máy chủ HTTP 5xx (500/502/503/504): Tự động restart container; kiểm tra backend upstream và log Nginx.',\n  HttpClientError4xx: 'Lỗi HTTP 4xx (403/404/429): Kiểm tra đường dẫn URL, quyền truy cập file hoặc rule Firewall (KHÔNG tự restart).',\n  SlowWebResponse: 'Kiểm tra kết nối backend, tải CPU/RAM trên container web và thời gian phản hồi.',\n  NetworkTargetDown: 'Kiểm tra dây mạng/Wi-Fi, ping gateway mặc định và trạng thái nguồn thiết bị đích.',\n  HighNetworkLatency: 'Kiểm tra nghẽn băng thông, mất gói hoặc định tuyến bất thường qua tracert/ping.',\n  DnsResolutionFailure: 'Kiểm tra UDP port 53, cấu hình DNS resolver và kết nối ra Internet.',\n  ExternalWebsiteUnreachable: 'Không kết nối được tới dịch vụ ngoài (Timeout/Refused): kiểm tra kết nối Internet nội bộ và trạng thái đối tác.',\n  ExternalHttp5xxError: 'Dịch vụ đối tác bên ngoài trả mã lỗi HTTP 5xx: theo dõi khôi phục hoặc liên hệ nhà cung cấp.',\n  ExternalHttp4xxError: 'Dịch vụ bên ngoài trả mã HTTP 4xx (403/404/429): kiểm tra URL giám sát, token API hoặc giới hạn tần suất request.',\n  ExternalWebSlowResponse: 'Theo dõi độ trễ đường truyền ra ngoài hoặc tải phía máy chủ đối tác.',\n  SslCertificateExpiringSoon: 'Gia hạn chứng chỉ TLS/SSL (Certbot/CA) trước khi hết hạn.',\n  InternalTcpPortDown: 'Kiểm tra container hoặc tiến trình lắng nghe cổng TCP nội bộ.',\n  NodeExporterDown: 'Kiểm tra container node-exporter / blackbox-exporter và mạng Docker.',\n  HostHighCpuUsage: 'Chạy top/docker stats để xác định tiến trình hoặc container chiếm CPU cao.',\n  HostHighMemoryUsage: 'Kiểm tra tiến trình rò rỉ bộ nhớ (memory leak) hoặc giới hạn RAM container.',\n  HostLowDiskSpace: 'Dọn dẹp log cũ, docker system prune để giải phóng dung lượng đĩa.',\n  NetworkInterfaceErrors: 'Kiểm tra lỗi phần cứng card mạng, duplex hoặc tắc nghẽn interface.',\n  HighNetworkTrafficSpike: 'Kiểm tra lưu lượng bất thường (tải lớn hoặc dấu hiệu flood/DDoS).'\n};\n\nreturn $input.all().flatMap(({ json }, i) => {\n  const alerts = json.body?.alerts ?? json.alerts ?? [];\n  return alerts\n    .filter(a => a.fingerprint && a.startsAt && ['firing', 'resolved'].includes(a.status))\n    .map(a => {\n      const labels = a.labels || {};\n      const annotations = a.annotations || {};\n      const alertName = labels.alertname || 'UnknownAlert';\n      const severity = (labels.severity || 'warning').toLowerCase();\n      const category = (labels.category || 'network').toLowerCase();\n      const scope = (labels.scope || 'internal').toLowerCase();\n      const action = labels.action || '';\n      const targetContainer = labels.target_container || '';\n      const assignee = (category === 'web' || ['TargetAppDown', 'HttpServerError5xx', 'HttpClientError4xx', 'SlowWebResponse'].includes(alertName))\n        ? 'Nguyễn Minh Dũng'\n        : 'Bùi Nhật Khánh';\n\n      return {\n        pairedItem: { item: i },\n        json: {\n          ticket_id: `INC-${a.fingerprint}-${a.startsAt}`,\n          alert_name: alertName,\n          instance: labels.instance || labels.device || 'unknown',\n          severity,\n          category,\n          scope,\n          scope_label: scope === 'external' ? '🌐 BÊN NGOÀI (External)' : '🏠 NỘI BỘ (Internal)',\n          action,\n          target_container: targetContainer,\n          status: a.status === 'resolved' ? 'RESOLVED' : 'OPEN',\n          assignee,\n          details: annotations.description || annotations.summary || 'Phát hiện bất thường hệ thống',\n          runbook: RUNBOOKS[alertName] || 'Kiểm tra thông số trên Grafana Dashboard.',\n          started_at: a.startsAt,\n          resolved_at: a.status === 'resolved' ? (a.endsAt || new Date().toISOString()) : ''\n        }\n      };\n    });\n});"
+      },
+      "id": "ff5658c8-328d-42c9-82f6-a4df5294941c",
+      "name": "Chuẩn hóa & Phân loại lỗi",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -688,
+        288
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "aa569613-5b26-47a3-b620-f56dcdb48fe2",
+              "leftValue": "={{ $json.status }}",
+              "rightValue": "RESOLVED",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "9468c185-7517-44c7-b267-03d75ccdbf0a",
+      "name": "Đã phục hồi?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -464,
+        288
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "crit-resolved-cond",
+              "leftValue": "={{ $json.severity }}",
+              "rightValue": "critical",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "2394b85c-d691-43ce-9621-28601552d709",
+      "name": "Resolved từ Critical?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -240,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "mXHT1XCCIUadhNDB",
+          "cachedResultName": "incidents"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "ticket_id",
+              "keyValue": "={{ $json.ticket_id }}"
+            },
+            {
+              "keyName": "status",
+              "keyValue": "OPEN"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "status": "RESOLVED",
+            "resolved_at": "={{ $json.resolved_at }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "ticket_id",
+              "displayName": "ticket_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "alert_name",
+              "displayName": "alert_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "instance",
+              "displayName": "instance",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "severity",
+              "displayName": "severity",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "assignee",
+              "displayName": "assignee",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "details",
+              "displayName": "details",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "started_at",
+              "displayName": "started_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "resolved_at",
+              "displayName": "resolved_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "95aae093-28d0-45b9-a151-1166d47b46c7",
+      "name": "Chuyển ticket sang RESOLVED",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const parsedMap = Object.fromEntries(\n  $('Chuẩn hóa & Phân loại lỗi').all().map(({ json }) => [json.ticket_id, json])\n);\nreturn $input.all().map(({ json: r }, i) => {\n  const merged = { ...(parsedMap[r.ticket_id] || {}), ...r };\n  return {\n    pairedItem: { item: i },\n    json: {\n      ...merged,\n      mttrSeconds: merged.started_at && merged.resolved_at\n        ? Math.max(0, (Date.parse(merged.resolved_at) - Date.parse(merged.started_at)) / 1000).toFixed(2)\n        : 'N/A'\n    }\n  };\n});"
+      },
+      "id": "ba4c12bd-e8bd-4783-9f55-d8f00554b345",
+      "name": "Tính MTTR đóng ticket",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "<TELEGRAM_CHAT_ID>",
+        "text": "=✅ [RESOLVED] {{ $json.alert_name }}\nPhạm vi: {{ $json.scope_label }} | Nhóm: {{ $json.category }}\nTicket: {{ $json.ticket_id }}\nĐích: {{ $json.instance }}\nPhụ trách: {{ $json.assignee }}\n⏱ Tổng thời gian gián đoạn: {{ $json.mttrSeconds }} giây\nKhôi phục lúc: {{ $json.resolved_at }}",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        448,
+        0
+      ],
+      "id": "1a1e6e8d-cdc8-4620-ab51-f451e392ca81",
+      "name": "Telegram báo đóng ticket",
+      "webhookId": "62c4b2b9-8e54-44e9-a336-07f8094402bf",
+      "credentials": {
+        "telegramApi": {
+          "id": "l98riAILwYJqCYQz",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "<TELEGRAM_CHAT_ID>",
+        "text": "=🟢 [WARNING CLEARED] {{ $json.alert_name }}\nPhạm vi: {{ $json.scope_label }}\nĐích: {{ $json.instance }}\nChỉ số đã trở về ngưỡng bình thường.",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        176
+      ],
+      "id": "e38ae329-3229-47da-a4f1-ad40997f0a91",
+      "name": "Telegram hết cảnh báo sớm",
+      "webhookId": "551ee42d-57d2-44fb-b093-9711e67684b6",
+      "credentials": {
+        "telegramApi": {
+          "id": "l98riAILwYJqCYQz",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "crit-firing-cond",
+              "leftValue": "={{ $json.severity }}",
+              "rightValue": "critical",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "eb82c32b-db93-4ea1-af22-77af3b821516",
+      "name": "Mức độ Critical?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        -240,
+        448
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "<TELEGRAM_CHAT_ID>",
+        "text": "=⚠️ [WARNING] {{ $json.alert_name }}\nPhạm vi: {{ $json.scope_label }} | Nhóm: {{ $json.category }}\nĐích: {{ $json.instance }}\nTheo dõi bởi: {{ $json.assignee }}\nChi tiết: {{ $json.details }}\n💡 Gợi ý xử lý: {{ $json.runbook }}",
+        "additionalFields": {}
+      },
+      "id": "f85a4f7d-48a0-4394-a264-d0aa6f5ffe0e",
+      "name": "Telegram cảnh báo Warning",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        608
+      ],
+      "webhookId": "9cf77575-5643-45fa-b3a0-5a37f2774832",
+      "credentials": {
+        "telegramApi": {
+          "id": "l98riAILwYJqCYQz",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "rowNotExists",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "mXHT1XCCIUadhNDB",
+          "cachedResultName": "incidents"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "ticket_id",
+              "keyValue": "={{ $json.ticket_id }}"
+            }
+          ]
+        }
+      },
+      "id": "d2f7e889-4352-421a-9cda-b5a1b2f8b585",
+      "name": "Ticket mới?",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1,
+      "position": [
+        0,
+        384
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "mXHT1XCCIUadhNDB",
+          "cachedResultName": "incidents"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "ticket_id",
+              "keyValue": "={{ $json.ticket_id }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "ticket_id": "={{ $json.ticket_id }}",
+            "alert_name": "={{ $json.alert_name }}",
+            "instance": "={{ $json.instance }}",
+            "severity": "={{ $json.severity }}",
+            "status": "={{ $json.status }}",
+            "assignee": "={{ $json.assignee }}",
+            "details": "={{ $json.details }}",
+            "started_at": "={{ $json.started_at }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "ticket_id",
+              "displayName": "ticket_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "alert_name",
+              "displayName": "alert_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "instance",
+              "displayName": "instance",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "severity",
+              "displayName": "severity",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "assignee",
+              "displayName": "assignee",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "details",
+              "displayName": "details",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "started_at",
+              "displayName": "started_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "resolved_at",
+              "displayName": "resolved_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "readOnly": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "d2d7b54b-da0c-4951-9c40-9b87e4ff3894",
+      "name": "Mở ticket",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1,
+      "position": [
+        224,
+        384
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const parsedMap = Object.fromEntries(\n  $('Chuẩn hóa & Phân loại lỗi').all().map(({ json }) => [json.ticket_id, json])\n);\nreturn $input.all().map(({ json: r }, i) => ({\n  pairedItem: { item: i },\n  json: {\n    ...(parsedMap[r.ticket_id] || {}),\n    ...r\n  }\n}));"
+      },
+      "id": "84a21769-524c-40e6-b3e7-5ecad3f0e0aa",
+      "name": "Gắn ngữ cảnh mở ticket",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        432,
+        384
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "<TELEGRAM_CHAT_ID>",
+        "text": "=🚨 [CRITICAL] {{ $json.alert_name }}\nPhạm vi: {{ $json.scope_label }} | Nhóm: {{ $json.category }}\nTicket: {{ $json.ticket_id }}\nĐích: {{ $json.instance }}\nPhụ trách: {{ $json.assignee }}\nChi tiết: {{ $json.details }}\n💡 Hướng xử lý: {{ $json.runbook }}\nBắt đầu: {{ $json.started_at }}",
+        "additionalFields": {}
+      },
+      "id": "d2144817-44be-47ab-8780-b0c06bdc2e64",
+      "name": "Telegram báo mở ticket",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        656,
+        480
+      ],
+      "webhookId": "aaf21628-02a4-494e-bb0c-aece17417c0b",
+      "credentials": {
+        "telegramApi": {
+          "id": "l98riAILwYJqCYQz",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all().filter(({ json }) =>\n  json.status === 'OPEN' && json.action === 'self_healing' && json.target_container\n);\nif (items.length === 0) return [];\n\nconst http = require('http');\nconst khanhIp = '<IP_MAY_1_CUA_BAN>';\nconst results = [];\n\nfor (const item of items) {\n  const containerName = item.json.target_container;\n  const startTime = Date.now();\n  const resData = await new Promise((resolve) => {\n    const options = {\n      hostname: khanhIp,\n      port: 2375,\n      path: `/containers/${containerName}/restart`,\n      method: 'POST'\n    };\n    const req = http.request(options, (res) => {\n      res.on('data', () => {});\n      res.on('end', () => {\n        const isSuccess = (res.statusCode === 204 || res.statusCode === 200);\n        const duration = ((Date.now() - startTime) / 1000).toFixed(2);\n        resolve({\n          json: {\n            ...item.json,\n            restartSuccess: isSuccess,\n            mttrSeconds: duration,\n            recoveryStatus: isSuccess ? '✅ TỰ PHỤC HỒI THÀNH CÔNG (TỪ XA)' : `❌ THẤT BẠI (HTTP ${res.statusCode})`\n          }\n        });\n      });\n    });\n    req.on('error', (err) => {\n      resolve({\n        json: {\n          ...item.json,\n          restartSuccess: false,\n          mttrSeconds: 'N/A',\n          recoveryStatus: `❌ LỖI KẾT NỐI DOCKER REMOTE API (${err.message})`\n        }\n      });\n    });\n    req.end();\n  });\n  results.push(resData);\n}\n\nreturn results;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        656,
+        272
+      ],
+      "id": "14bd4b6a-1355-4a75-974e-d75d6e111cd3",
+      "name": "Docker Self Healing (Động)"
+    },
+    {
+      "parameters": {
+        "chatId": "<TELEGRAM_CHAT_ID>",
+        "text": "=🛠 [AIOPS SELF-HEALING REPORT]\n📦 Container: {{ $json.target_container }}\n🎫 Ticket: {{ $json.ticket_id }}\n📊 Kết quả: {{ $json.recoveryStatus }}\n⏱ Thời gian thực thi restart: {{ $json.mttrSeconds }} giây",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        896,
+        272
+      ],
+      "id": "eac1e79e-c9e0-4fe7-8f63-8de150be79f4",
+      "name": "Telegram báo Self-Healing",
+      "webhookId": "f6b0b059-5f06-4aa9-850a-53133ba230d3",
+      "credentials": {
+        "telegramApi": {
+          "id": "l98riAILwYJqCYQz",
+          "name": "Telegram account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Chuẩn hóa & Phân loại lỗi",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chuẩn hóa & Phân loại lỗi": {
+      "main": [
+        [
+          {
+            "node": "Đã phục hồi?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Đã phục hồi?": {
+      "main": [
+        [
+          {
+            "node": "Resolved từ Critical?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Mức độ Critical?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resolved từ Critical?": {
+      "main": [
+        [
+          {
+            "node": "Chuyển ticket sang RESOLVED",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Telegram hết cảnh báo sớm",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chuyển ticket sang RESOLVED": {
+      "main": [
+        [
+          {
+            "node": "Tính MTTR đóng ticket",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tính MTTR đóng ticket": {
+      "main": [
+        [
+          {
+            "node": "Telegram báo đóng ticket",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mức độ Critical?": {
+      "main": [
+        [
+          {
+            "node": "Ticket mới?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Telegram cảnh báo Warning",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ticket mới?": {
+      "main": [
+        [
+          {
+            "node": "Mở ticket",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mở ticket": {
+      "main": [
+        [
+          {
+            "node": "Gắn ngữ cảnh mở ticket",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gắn ngữ cảnh mở ticket": {
+      "main": [
+        [
+          {
+            "node": "Docker Self Healing (Động)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Telegram báo mở ticket",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Docker Self Healing (Động)": {
+      "main": [
+        [
+          {
+            "node": "Telegram báo Self-Healing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "versionId": "1c3dd72b-952e-4eca-a973-fa6522b5dc6d",
+  "meta": {
+    "instanceId": "8d28a751ab4903bb5cdf55c100a72e7f03c85a5cc37044f4447c3f3e3d680ec5"
+  },
+  "nodeGroups": [],
+  "id": "jA3BmP8OMOutzpcf",
+  "tags": []
+}
