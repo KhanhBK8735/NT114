@@ -27,3 +27,10 @@ Desktop.ini
 .DS_Store
 *.log
 .vscode/
+
+# === Dữ liệu runtime n8n (Máy 2) ===
+n8n_data/
+*.sqlite
+*.sqlite-*
+.env.txt
+!.env.example
